@@ -1,10 +1,13 @@
 package com.arch.keyfree
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -12,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
@@ -38,19 +42,50 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val prefs = newBase.getSharedPreferences("keyfree_settings", 0)
+        val code = prefs.getString("language", "system")
+        val wrapped = if (code.isNullOrBlank() || code == "system") newBase else runCatching {
+            val config = Configuration(newBase.resources.configuration)
+            config.setLocale(Locale.forLanguageTag(code))
+            newBase.createConfigurationContext(config)
+        }.getOrDefault(newBase)
+        super.attachBaseContext(wrapped)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // After an in-app update installs, remove the downloaded APK automatically.
         UpdateChecker.cleanupAfterUpdate(this)
+        installCrashHandler()
         setContent {
             KeyfreeTheme {
                 Surface(Modifier.fillMaxSize(), color = KfColors.Bg) { KeyfreeApp() }
             }
         }
     }
+
+    /** Save a local crash report; the dialog on next launch offers to send it. */
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                val text = buildString {
+                    appendLine("Keyfree crash report")
+                    appendLine("Time: " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(java.util.Date()))
+                    appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    appendLine("Device: ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine(error.stackTraceToString())
+                }
+                File(filesDir, "crash.log").writeText(text)
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
 }
 
-private enum class Screen { HOME, EDITOR, SETTINGS, PLUGINS, PROFILE, EXPORT }
+private enum class Screen { HOME, EDITOR, SETTINGS, PLUGINS, PROFILE, EXPORT, PRO, LANGUAGE, REPORT }
 
 @Composable
 fun KeyfreeApp() {
@@ -62,6 +97,13 @@ fun KeyfreeApp() {
         mutableStateOf(ctx.getSharedPreferences("keyfree_settings", 0).getFloat("ui_scale", 1f))
     }
     val baseDensity = LocalDensity.current
+    // Offer to send a crash report saved by the global handler on the previous run.
+    var crashText by remember {
+        mutableStateOf(File(ctx.filesDir, "crash.log").takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() })
+    }
+    if (crashText != null) {
+        CrashReportDialog(crashText!!, onDismiss = { crashText = null })
+    }
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
             baseDensity.density * uiScale, baseDensity.fontScale * uiScale
@@ -92,6 +134,17 @@ fun KeyfreeApp() {
                     projects = (projects + p).toMutableList()
                     ProjectStore.saveAll(ctx, projects)
                 },
+                onRename = { p, newName ->
+                    projects = projects.map {
+                        if (it.id == p.id) it.copy(name = newName) else it
+                    }.toMutableList()
+                    ProjectStore.saveAll(ctx, projects)
+                },
+                onDuplicate = { p ->
+                    val copy = p.copy(id = newId(), name = p.name + " copy")
+                    projects = (projects + copy).toMutableList()
+                    ProjectStore.saveAll(ctx, projects)
+                },
                 onSettings = { screen = Screen.SETTINGS },
                 onPlugins = { screen = Screen.PLUGINS },
                 onProfile = { screen = Screen.PROFILE }
@@ -114,15 +167,28 @@ fun KeyfreeApp() {
             Screen.SETTINGS -> SettingsScreen(
                 onBack = { screen = Screen.HOME },
                 onUiScale = { uiScale = it },
-                onPlugins = { screen = Screen.PLUGINS }
+                onPlugins = { screen = Screen.PLUGINS },
+                onLanguage = { screen = Screen.LANGUAGE },
+                onPro = { screen = Screen.PRO },
+                onReport = { screen = Screen.REPORT }
             )
             Screen.EXPORT -> {
                 val p = projects.firstOrNull { it.id == currentId }
-                if (p != null) ExportScreen(p, onBack = { screen = Screen.EDITOR })
+                if (p != null) ProjectExportScreen(p, onBack = { screen = Screen.EDITOR })
                 else screen = Screen.EDITOR
             }
             Screen.PLUGINS -> PluginsScreen(onBack = { screen = Screen.HOME })
-            Screen.PROFILE -> ProfileScreen(onBack = { screen = Screen.HOME })
+            Screen.PROFILE -> ProfileScreen(onBack = { screen = Screen.HOME }, onPro = { screen = Screen.PRO })
+            Screen.PRO -> ProScreen(onBack = { screen = Screen.PROFILE })
+            Screen.LANGUAGE -> LanguageScreen(
+                current = ctx.getSharedPreferences("keyfree_settings", 0).getString("language", "system") ?: "system",
+                onPick = { code ->
+                    ctx.getSharedPreferences("keyfree_settings", 0).edit().putString("language", code).apply()
+                    (ctx as? android.app.Activity)?.recreate()
+                },
+                onBack = { screen = Screen.SETTINGS }
+            )
+            Screen.REPORT -> ReportProblemScreen(onBack = { screen = Screen.SETTINGS })
         }
         }
     }
@@ -160,6 +226,7 @@ fun BouncyButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) 
     }, interactionSource = interaction, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }, content = content)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     projects: List<Project>,
@@ -169,7 +236,9 @@ fun HomeScreen(
     onImport: (Project) -> Unit,
     onSettings: () -> Unit,
     onPlugins: () -> Unit,
-    onProfile: () -> Unit
+    onProfile: () -> Unit,
+    onRename: (Project, String) -> Unit = { _, _ -> },
+    onDuplicate: (Project) -> Unit = {}
 ) {
     val ctx = LocalContext.current
     var showNew by remember { mutableStateOf(false) }
@@ -179,6 +248,18 @@ fun HomeScreen(
     var customW by remember { mutableStateOf("16") }
     var customH by remember { mutableStateOf("10") }
     var fps by remember { mutableStateOf(30f) }
+    var menuProject by remember { mutableStateOf<Project?>(null) }
+    var renameProject by remember { mutableStateOf<Project?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var pendingExport by remember { mutableStateOf<Project?>(null) }
+    val projectExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        val p = pendingExport
+        if (uri != null && p != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(p.toJson().toString().toByteArray()) }
+            Toast.makeText(ctx, "Project exported", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(ctx, "Could not export the project file", Toast.LENGTH_LONG).show() }
+        pendingExport = null
+    }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -221,7 +302,9 @@ fun HomeScreen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             items(projects) { p ->
-                Card(Modifier.fillMaxWidth().clickable { onOpen(p) },
+                Card(Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { onOpen(p) },
+                        onLongClick = { menuProject = p }),
                     colors = CardDefaults.cardColors(containerColor = KfColors.Surface),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -385,10 +468,73 @@ fun HomeScreen(
             }
         )
     }
+
+    // Long-press project: rename / duplicate / export file / delete
+    menuProject?.let { p ->
+        AlertDialog(
+            onDismissRequest = { menuProject = null },
+            containerColor = Color(0xFF111113),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            title = { Text(p.name, color = KfColors.Accent, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    listOf(
+                        "Rename" to {
+                            renameProject = p; renameText = p.name; menuProject = null
+                        },
+                        "Duplicate" to { onDuplicate(p); menuProject = null },
+                        "Export project file" to {
+                            pendingExport = p; projectExportLauncher.launch(p.name.replace(" ", "_") + ".kf"); menuProject = null
+                        },
+                        "Delete Project" to { onDelete(p); menuProject = null }
+                    ).forEach { (label, action) ->
+                        Text(label, color = if (label == "Delete Project") KfColors.Danger else Color.White,
+                            modifier = Modifier.fillMaxWidth().clickable { action() }.padding(vertical = 14.dp))
+                    }
+                    Text("The project and everything in it will be removed from this phone. This cannot be undone.",
+                        color = KfColors.TextDim, fontSize = 12.sp)
+                    Text("Layers keep their animation in an exported file, but media is copied separately only when it stays in the app folder.",
+                        color = KfColors.TextDim, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { menuProject = null }) { Text("Close") } }
+        )
+    }
+
+    renameProject?.let { p ->
+        AlertDialog(
+            onDismissRequest = { renameProject = null },
+            containerColor = Color(0xFF111113),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            title = { Text("Rename Project", color = KfColors.Accent, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    OutlinedTextField(renameText, { renameText = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Name") })
+                    if (projects.any { it.id != p.id && it.name.equals(renameText.trim(), true) })
+                        Text("Another project already uses this name", color = Color(0xFFFFB300), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val nm = renameText.trim()
+                    if (nm.isNotBlank()) { onRename(p, nm); renameProject = null }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameProject = null }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onUiScale: (Float) -> Unit, onPlugins: () -> Unit = {}) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onUiScale: (Float) -> Unit,
+    onPlugins: () -> Unit = {},
+    onLanguage: () -> Unit = {},
+    onPro: () -> Unit = {},
+    onReport: () -> Unit = {}
+) {
     val ctx = LocalContext.current
     val prefs = ctx.getSharedPreferences("keyfree_settings", 0)
     var language by remember { mutableStateOf(prefs.getString("language", "system") ?: "system") }
@@ -515,26 +661,34 @@ fun SettingsScreen(onBack: () -> Unit, onUiScale: (Float) -> Unit, onPlugins: ()
             item {
                 Text("Language", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                 Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                Card(Modifier.fillMaxWidth().clickable { onLanguage() },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = KfColors.Surface)) {
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        languages.forEach { (code, label) ->
-                            val selLang = language == code
-                            Row(verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    language = code
-                                    prefs.edit().putString("language", code).apply()
-                                }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                Text("◎", color = KfColors.TextDim, fontSize = 18.sp)
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(label.substringBefore(" ("), color = if (selLang) KfColors.Accent else Color.White,
-                                        fontWeight = if (selLang) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp)
-                                    if (code == "system") Text("Use phone language", color = KfColors.TextDim, fontSize = 13.sp)
-                                }
-                                if (selLang) Text("›", color = KfColors.TextDim, fontSize = 20.sp)
-                            }
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("◎", color = KfColors.TextDim, fontSize = 18.sp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            val label = languages.firstOrNull { it.first == language }?.second ?: "Use phone language"
+                            Text(label.substringBefore(" ("), color = Color.White, fontSize = 16.sp)
+                            if (language == "system") Text("Use phone language", color = KfColors.TextDim, fontSize = 13.sp)
                         }
+                        Text("›", color = KfColors.TextDim, fontSize = 22.sp)
+                    }
+                }
+            }
+            item {
+                Text("Keyflow Pro", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Spacer(Modifier.height(8.dp))
+                Card(Modifier.fillMaxWidth().clickable { onPro() },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = KfColors.Surface)) {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Pro is active — everything unlocked", color = KfColors.Accent, fontWeight = FontWeight.SemiBold)
+                            Text("All Pro effects, Camera and speed ramps are free and export free in Keyfree.",
+                                color = KfColors.TextDim, fontSize = 13.sp)
+                        }
+                        Text("›", color = KfColors.TextDim, fontSize = 22.sp)
                     }
                 }
             }
@@ -594,7 +748,7 @@ fun SettingsScreen(onBack: () -> Unit, onUiScale: (Float) -> Unit, onPlugins: ()
             }
             item {
                 Text("Device info", fontWeight = FontWeight.SemiBold)
-                val info = "Keyfree 0.1.0\nModel: ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nABIs: ${Build.SUPPORTED_ABIS.joinToString()}"
+                val info = "Keyfree ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nModel: ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nABIs: ${Build.SUPPORTED_ABIS.joinToString()}"
                 Text(info, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(onClick = {
@@ -607,9 +761,23 @@ fun SettingsScreen(onBack: () -> Unit, onUiScale: (Float) -> Unit, onPlugins: ()
                 Text("About", fontWeight = FontWeight.SemiBold)
                 Text("Keyfree is free and open source (MIT). Every effect and tool is unlocked — no subscription, no rewarded ads. Report crashes: reports stay on your device until you share them.")
                 Spacer(Modifier.height(6.dp))
-                OutlinedButton(onClick = {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fleurdeur/Keyfree/issues")))
-                }) { Text("Report a problem (GitHub Issues)") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onReport() }) { Text("Report a problem") }
+                    OutlinedButton(onClick = {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/keyflow")))
+                    }) { Text("Join the Discord") }
+                }
+                val crashFile = File(ctx.filesDir, "crash.log")
+                if (crashFile.exists()) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = {
+                        val text = runCatching { crashFile.readText() }.getOrDefault("")
+                        val url = "https://github.com/fleurdeur/Keyfree/issues/new?title=" +
+                            Uri.encode("Keyfree crash report") + "&body=" + Uri.encode(text)
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        runCatching { crashFile.delete() }
+                    }) { Text("Send last crash report") }
+                }
             }
             item {
                 // Advanced — hidden behind 7 taps (like Android's developer options).
@@ -926,7 +1094,7 @@ fun ExportScreen(project: Project, onBack: () -> Unit) {
 }
 
 @Composable
-fun ProfileScreen(onBack: () -> Unit) {
+fun ProfileScreen(onBack: () -> Unit, onPro: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().background(KfColors.Bg).padding(horizontal = 20.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text("‹", color = Color.White, fontSize = 30.sp, modifier = Modifier.clickable { onBack() }.padding(8.dp))
@@ -978,10 +1146,10 @@ fun ProfileScreen(onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(22.dp))
-        BevelButton("ALL FEATURES UNLOCKED") { }
+        BevelButton("ALL FEATURES UNLOCKED") { onPro() }
         Spacer(Modifier.height(10.dp))
-        Text("Refresh status", color = KfColors.TextDim, modifier = Modifier.align(Alignment.CenterHorizontally)
-            .clickable { }.padding(8.dp))
+        Text("Manage subscription", color = KfColors.TextDim, modifier = Modifier.align(Alignment.CenterHorizontally)
+            .clickable { onPro() }.padding(8.dp))
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Included free", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))

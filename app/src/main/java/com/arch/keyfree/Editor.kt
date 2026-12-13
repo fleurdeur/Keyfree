@@ -87,6 +87,11 @@ fun EditorScreen(
     var show3dMenu by remember { mutableStateOf(false) }
     var graphMode by remember { mutableStateOf("Ease") }
     var showProjSettings by remember { mutableStateOf(false) }
+    var showAnimatorSheet by remember { mutableStateOf(false) }
+    var showExpressionDialog by remember { mutableStateOf(false) }
+    var showBehaviourDialog by remember { mutableStateOf(false) }
+    var showDeadFramesDialog by remember { mutableStateOf(false) }
+    var show3DView by remember { mutableStateOf(false) }
     var waveTick by remember { mutableStateOf(0) }
     var previewQuality by remember {
         mutableIntStateOf(ctx.getSharedPreferences("keyfree_settings", 0).getInt("preview_quality", PreviewQuality.HIGH))
@@ -1156,6 +1161,7 @@ fun EditorScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Text Animator", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = { showAnimatorSheet = true }) { Text("Open Text Animation…") }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("RISE", "FADE", "SCALE").forEach { prop ->
                             OutlinedButton(onClick = {
@@ -1406,6 +1412,7 @@ fun EditorScreen(
                     OutlinedTextField(expr, { expr = it; mutate { l -> l.expression = it } },
                         label = { Text("Expression (JavaScript, stored)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                     Text("e.g. value + sin(time*2)*20 — evaluated in the expression pass (roadmap).", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { showExpressionDialog = true }) { Text("Expression editor…") }
                     if (sel.type == LayerType.VIDEO && sel.uri != null) {
                         Spacer(Modifier.height(8.dp))
                         Text("Video tools", fontWeight = FontWeight.SemiBold)
@@ -1808,6 +1815,7 @@ fun EditorScreen(
             fun AnimPanel() {
                     Text("Animators, Behaviours, Parameters & Warp — ${sel.name}", fontWeight = FontWeight.SemiBold)
                     Text("Behaviours (cards run on the layer):", fontWeight = FontWeight.SemiBold)
+                    OutlinedButton(onClick = { showBehaviourDialog = true }) { Text("Link & Behaviours editor…") }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("OSCILLATE" to "Oscillate", "NOISE" to "Noise", "LOOP" to "Loop keys", "STEPS" to "Steps").forEach { (kind, label) ->
                             OutlinedButton(onClick = {
@@ -2204,6 +2212,15 @@ fun EditorScreen(
         }
     }
 
+    if (show3DView) {
+        val l = selected ?: project.layers.firstOrNull { it.type == LayerType.MODEL_3D || it.is3d } ?: project.layers.firstOrNull()
+        if (l != null) {
+            ThreeDViewScreen(l, onChanged = { bump() }, onClose = { show3DView = false })
+            return
+        }
+        show3DView = false
+    }
+
     if (showMediaPicker) {
         MediaPickerFull()
         return
@@ -2222,7 +2239,7 @@ fun EditorScreen(
             }
             if (topSel == null) {
                 Text("↻3D", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { tab = "3D/Roto"; panelOpen = true }.padding(8.dp))
+                    modifier = Modifier.clickable { show3DView = true }.padding(8.dp))
                 Text("⚙", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { showProjSettings = true }.padding(8.dp))
                 Spacer(Modifier.width(4.dp))
                 Button(onClick = onExport, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
@@ -2274,6 +2291,10 @@ fun EditorScreen(
                                 status = "Converted to shape path"
                             } else status = "Convert to Path works on text layers in this build"
                         })
+                        DropdownMenuItem(text = { Text("3D View") }, onClick = { showTopMore = false; show3DView = true })
+                        DropdownMenuItem(text = { Text("Expression…") }, onClick = { showTopMore = false; showExpressionDialog = true })
+                        DropdownMenuItem(text = { Text("Link & Behaviours…") }, onClick = { showTopMore = false; showBehaviourDialog = true })
+                        if (topSel.type == LayerType.VIDEO) DropdownMenuItem(text = { Text("Detect Dead Frames…") }, onClick = { showTopMore = false; showDeadFramesDialog = true })
                     }
                 }
             }
@@ -2282,6 +2303,26 @@ fun EditorScreen(
         PreviewSection()
         TimelineSection()
         InspectorSection(Modifier.weight(1f))
+
+        val selNow = selected
+        if (showAnimatorSheet && selNow != null) {
+            AnimatorSheet(selNow, onChanged = { bump() }, onClose = { showAnimatorSheet = false },
+                onStatus = { status = it })
+        }
+        if (showExpressionDialog && selNow != null) {
+            ExpressionDialog(selNow, playhead, onChanged = { bump() }, onClose = { showExpressionDialog = false },
+                onStatus = { status = it })
+        }
+        if (showBehaviourDialog && selNow != null) {
+            BehaviourDialog(selNow, project.layers.map { it.name }, onChanged = { bump() },
+                onClose = { showBehaviourDialog = false }, onStatus = { status = it })
+        }
+        if (showDeadFramesDialog && selNow != null) {
+            DeadFramesDialog(selNow, onSeek = { t ->
+                playhead = (selNow.startMs + t).coerceIn(0L, project.durationMs)
+                status = "Playhead moved to ${fmtTime(playhead)}"
+            }, onClose = { showDeadFramesDialog = false })
+        }
     }
 }
 fun v(base: Float, atPlayhead: Float) = base // helper kept explicit for readability

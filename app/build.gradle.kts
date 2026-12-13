@@ -38,8 +38,8 @@ android {
         applicationId = "com.arch.keyfree"
         minSdk = 32
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
         buildConfigField("String", "RELEASE_SIGNER_SHA256",
             "\"" + (project.findProperty("keyfree.releaseSignerSha256")?.toString() ?: "") + "\"")
     }

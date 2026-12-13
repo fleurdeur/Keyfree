@@ -128,10 +128,11 @@ data class PuppetPin(var x: Float, var y: Float, var stiff: Boolean = false)
 
 data class TextAnimator(
     var unit: String = "CHAR", // CHAR, WORD, LINE
-    var property: String = "RISE", // RISE, FADE, SCALE
+    var property: String = "RISE", // RISE, FADE, SCALE, ROTATE
     var strength: Float = 0.5f,
     var delayMs: Long = 60,
-    var durationMs: Long = 500
+    var durationMs: Long = 500,
+    var name: String = "" // Animator 1, Animator 2…
 )
 
 data class Behaviour(
@@ -189,6 +190,12 @@ data class Layer(
     var collapsedTransform: Boolean = false,
     var cameraAperture: Float = 0.3f,
     var cameraFocus: Float = 0.5f,
+    var angleOfView: Float = 50f,
+    var irisShape: String = "Circle", // Circle, Hexagon, Triangle
+    var irisRotation: Float = 0f,
+    var highlightBoost: Float = 0f,
+    var highlightThreshold: Float = 0.8f,
+    var dofEnabled: Boolean = false,
     var shapeGradient: Boolean = false,
     var labelColorArgb: Long = 0, // 0 = automatic (by type); else timeline track colour
     var flipH: Boolean = false,
@@ -368,6 +375,9 @@ data class Layer(
         put("stabilizerSmoothness", stabilizerSmoothness.toDouble()); put("stabilizerMethod", stabilizerMethod)
         put("warpOn", warpOn); put("collapsedTransform", collapsedTransform)
         put("cameraAperture", cameraAperture.toDouble()); put("cameraFocus", cameraFocus.toDouble())
+        put("angleOfView", angleOfView.toDouble()); put("irisShape", irisShape); put("irisRotation", irisRotation.toDouble())
+        put("highlightBoost", highlightBoost.toDouble()); put("highlightThreshold", highlightThreshold.toDouble())
+        put("dofEnabled", dofEnabled)
         put("shapeGradient", shapeGradient); put("labelColor", labelColorArgb)
         put("flipH", flipH); put("flipV", flipV)
         put("textAlign", textAlign); put("paragraphBox", paragraphBox)
@@ -401,7 +411,7 @@ data class Layer(
         put("textAnimators", JSONArray().apply {
             textAnimators.forEach { put(JSONObject().apply {
                 put("unit", it.unit); put("property", it.property); put("strength", it.strength.toDouble())
-                put("delay", it.delayMs); put("duration", it.durationMs)
+                put("delay", it.delayMs); put("duration", it.durationMs); put("name", it.name)
             }) }
         })
         put("behaviours", JSONArray().apply {
@@ -474,6 +484,11 @@ data class Layer(
             l.stabilizerMethod = o.optString("stabilizerMethod", "POSITION"); l.warpOn = o.optBoolean("warpOn", false)
             l.collapsedTransform = o.optBoolean("collapsedTransform", false)
             l.cameraAperture = o.optDouble("cameraAperture", 0.3).toFloat(); l.cameraFocus = o.optDouble("cameraFocus", 0.5).toFloat()
+            l.angleOfView = o.optDouble("angleOfView", 50.0).toFloat()
+            l.irisShape = o.optString("irisShape", "Circle"); l.irisRotation = o.optDouble("irisRotation", 0.0).toFloat()
+            l.highlightBoost = o.optDouble("highlightBoost", 0.0).toFloat()
+            l.highlightThreshold = o.optDouble("highlightThreshold", 0.8).toFloat()
+            l.dofEnabled = o.optBoolean("dofEnabled", false)
             l.shapeGradient = o.optBoolean("shapeGradient", false)
             l.labelColorArgb = o.optLong("labelColor", 0); l.flipH = o.optBoolean("flipH", false); l.flipV = o.optBoolean("flipV", false)
             l.textAlign = o.optInt("textAlign", 1); l.paragraphBox = o.optBoolean("paragraphBox", false)
@@ -515,7 +530,8 @@ data class Layer(
             o.optJSONArray("textAnimators")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { a ->
                     l.textAnimators.add(TextAnimator(a.optString("unit", "CHAR"), a.optString("property", "RISE"),
-                        a.optDouble("strength", 0.5).toFloat(), a.optLong("delay", 60), a.optLong("duration", 500)))
+                        a.optDouble("strength", 0.5).toFloat(), a.optLong("delay", 60), a.optLong("duration", 500),
+                        a.optString("name", "")))
                 }
             }
             o.optJSONArray("behaviours")?.let { arr ->
