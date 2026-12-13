@@ -1,0 +1,11 @@
+Keyfree depth models (public, redistributed under their licenses):
+
+1. depth_fast.tflite — MiDaS v2.1 small (256x256, fp16), via litert-community/MiDaS-small.
+   MiDaS weights: MIT License (see LICENSE-MIT-MiDaS.txt in this folder).
+
+2. depth_model.tflite — Depth Anything V2 Small (ViT-S, 686x518, int8 weights),
+   via litert-community/depth-anything-v2-small.
+   Licensed under Apache License 2.0 (see LICENSE-Apache-2.0.txt).
+
+Roto segmentation uses Google's public MediaPipe models (Apache-2.0):
+DeepLab-V3 and Selfie Segmentation, from the mediapipe-models bucket.
