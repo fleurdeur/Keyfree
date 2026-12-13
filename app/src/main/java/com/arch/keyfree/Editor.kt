@@ -598,13 +598,7 @@ fun EditorScreen(
                     }
                 }
             }
-            // (Preview quality selector lives in the transport bar pill, as in Keyflow)
-            Row(Modifier.align(Alignment.BottomEnd).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                FilterChip(showGrid, { showGrid = !showGrid }, label = { Text("Grid", style = MaterialTheme.typography.labelSmall) })
-                FilterChip(showSafe, { showSafe = !showSafe }, label = { Text("Safe", style = MaterialTheme.typography.labelSmall) })
-                FilterChip(snapOn, { snapOn = !snapOn }, label = { Text("Snap", style = MaterialTheme.typography.labelSmall) })
-                FilterChip(previewZoom > 1f, { previewZoom = if (previewZoom > 1f) 1f else 1.8f }, label = { Text("Zoom ×${"%.1f".format(previewZoom)}", style = MaterialTheme.typography.labelSmall) })
-            }
+            // (Grid / safe / snap / zoom live in the transport grid popover, as in Keyflow)
             // Scene overlays (floor/fog/bloom/flare)
             if (project.sceneFog) Box(Modifier.fillMaxSize().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xFFB0BEC5).copy(alpha = 0.45f)))))
@@ -675,6 +669,10 @@ fun EditorScreen(
             )
         }
         // Transport + timeline (hold frame-step buttons to scrub repeatedly)
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp)) {
+            Box(Modifier.width(56.dp).height(5.dp)
+                .background(KfColors.Divider, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
+        }
         Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().background(KfColors.Panel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
             // Grid & guides popover (zoom, grid cells, thirds, safe areas) — as in Keyflow
@@ -682,7 +680,7 @@ fun EditorScreen(
                 Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                     .background(if (showGrid || showThirds) KfColors.ChipSelected else Color.Transparent)
                     .clickable { showGridMenu = true },
-                    contentAlignment = Alignment.Center) { Text("▦", color = Color.White, fontSize = 20.sp) }
+                    contentAlignment = Alignment.Center) { KfIcon("grid", Color.White, 24.dp) }
                 DropdownMenu(expanded = showGridMenu, onDismissRequest = { showGridMenu = false },
                     containerColor = KfColors.Surface, modifier = Modifier.width(300.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
@@ -750,21 +748,23 @@ fun EditorScreen(
                 }
             }
             Spacer(Modifier.width(2.dp))
-            Text("⚑", color = Color.White, fontSize = 20.sp,
-                modifier = Modifier.clickable { showMarkerDialog = true }.padding(8.dp))
+            Box(Modifier.size(40.dp).clickable { showMarkerDialog = true }, contentAlignment = Alignment.Center) {
+                KfIcon("bookmark", Color.White, 24.dp)
+            }
             Spacer(Modifier.weight(1f))
-            HoldStepButton("‹≡", { playhead = (playhead - 33).coerceAtLeast(0) })
+            HoldStepButton("prev", { playhead = (playhead - 33).coerceAtLeast(0) })
             Box(Modifier.size(46.dp).clip(CircleShape).border(2.dp, Color.White, CircleShape)
                 .clickable { playing = !playing },
                 contentAlignment = Alignment.Center) {
-                Text(if (playing) "❚❚" else "▶", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                KfIcon(if (playing) "pause" else "play", Color.White, 20.dp)
             }
-            HoldStepButton("≡›", { playhead = (playhead + 33).coerceAtMost(project.durationMs - 1) })
+            HoldStepButton("next", { playhead = (playhead + 33).coerceAtMost(project.durationMs - 1) })
             Spacer(Modifier.weight(1f))
             // Layers menu
             Box {
-                Text("⧉", color = Color.White, fontSize = 22.sp,
-                    modifier = Modifier.clickable { showLayersMenu = true }.padding(8.dp))
+                Box(Modifier.size(40.dp).clickable { showLayersMenu = true }, contentAlignment = Alignment.Center) {
+                    KfIcon("layers", Color.White, 24.dp)
+                }
                 DropdownMenu(expanded = showLayersMenu, onDismissRequest = { showLayersMenu = false },
                     containerColor = KfColors.Surface, modifier = Modifier.width(300.dp)) {
                     val clipFile = File(ctx.filesDir, "layer_clipboard.json")
@@ -809,96 +809,127 @@ fun EditorScreen(
                     DropdownMenuItem(text = { Text("Show All Keyframes") }, onClick = { tab = "Graph"; panelOpen = true; showLayersMenu = false })
                 }
             }
-            Text("↩", color = if (undoStack.isEmpty()) KfColors.TextFaint else Color.White, fontSize = 22.sp,
-                modifier = Modifier.clickable {
-                    if (undoStack.isNotEmpty()) {
-                        redoStack.add(project.toJson().toString())
-                        project = Project.fromJson(org.json.JSONObject(undoStack.removeAt(undoStack.lastIndex)))
-                        selectedId = project.layers.firstOrNull()?.id; onChanged(project)
-                    }
-                }.padding(6.dp))
-            Text("↪", color = if (redoStack.isEmpty()) KfColors.TextFaint else Color.White, fontSize = 22.sp,
-                modifier = Modifier.clickable {
-                    if (redoStack.isNotEmpty()) {
-                        undoStack.add(project.toJson().toString())
-                        project = Project.fromJson(org.json.JSONObject(redoStack.removeAt(redoStack.lastIndex)))
-                        selectedId = project.layers.firstOrNull()?.id; onChanged(project)
-                    }
-                }.padding(6.dp))
-        }
-        Slider(
-            value = playhead.toFloat(),
-            onValueChange = { playhead = it.toLong().coerceIn(0, project.durationMs - 1) },
-            valueRange = 0f..project.durationMs.toFloat().coerceAtLeast(1f)
-        )
-        if (project.markers.isNotEmpty()) {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp)) {
-                for (m in project.markers) {
-                    Text(if (m.name.isBlank()) "⚑" else "⚑${m.name}", color = Color(0xFF80DEEA), fontSize = 10.sp,
-                        modifier = Modifier.offset(x = (m.timeMs.toFloat() / project.durationMs * maxWidth.value).dp)
-                            .clickable { playhead = m.timeMs })
+            Box(Modifier.size(40.dp).clickable {
+                if (undoStack.isNotEmpty()) {
+                    redoStack.add(project.toJson().toString())
+                    project = Project.fromJson(org.json.JSONObject(undoStack.removeAt(undoStack.lastIndex)))
+                    selectedId = project.layers.firstOrNull()?.id; onChanged(project)
                 }
+            }, contentAlignment = Alignment.Center) {
+                KfIcon("undo", if (undoStack.isEmpty()) KfColors.TextFaint else Color.White, 24.dp)
+            }
+            Box(Modifier.size(40.dp).clickable {
+                if (redoStack.isNotEmpty()) {
+                    undoStack.add(project.toJson().toString())
+                    project = Project.fromJson(org.json.JSONObject(redoStack.removeAt(redoStack.lastIndex)))
+                    selectedId = project.layers.firstOrNull()?.id; onChanged(project)
+                }
+            }, contentAlignment = Alignment.Center) {
+                KfIcon("redo", if (redoStack.isEmpty()) KfColors.TextFaint else Color.White, 24.dp)
             }
         }
-        // Layer timeline (topmost first) with ruler, green playhead line + time bubble
-        BoxWithConstraints(Modifier.fillMaxWidth().background(KfColors.Panel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(6.dp)) {
-            // Ruler (second labels)
-            BoxWithConstraints(Modifier.fillMaxWidth().height(16.dp)) {
+        // Layer timeline (topmost first): fixed eye column, ruler with second ticks,
+        // filmstrip clips, green playhead line + centred time bubble. Ruler is draggable.
+        BoxWithConstraints(Modifier.fillMaxWidth().background(KfColors.Panel)) {
+            val eyeW = 44.dp
+            // Ruler (second labels + marker ticks), aligned over the track area only.
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(20.dp)
+                    .pointerInput(project.durationMs) {
+                        val eyePx = 44.dp.toPx()
+                        fun seek(x: Float) {
+                            val f = ((x - eyePx) / maxOf(1f, size.width - eyePx)).coerceIn(0f, 1f)
+                            playhead = (f * project.durationMs).toLong().coerceIn(0, project.durationMs - 1)
+                        }
+                        detectTapGestures { off -> seek(off.x) }
+                    }
+                    .pointerInput(project.durationMs) {
+                        val eyePx = 44.dp.toPx()
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            val f = ((change.position.x - eyePx) / maxOf(1f, size.width - eyePx)).coerceIn(0f, 1f)
+                            playhead = (f * project.durationMs).toLong().coerceIn(0, project.durationMs - 1)
+                        }
+                    }
+            ) {
                 val secs = (project.durationMs / 1000).toInt()
-                Spacer(Modifier.width(96.dp))
                 for (s in 0..minOf(secs, 30)) {
                     Text("${s + 1}", color = KfColors.TextFaint, fontSize = 9.sp,
-                        modifier = Modifier.offset(x = (96.dp + (maxWidth - 96.dp) * (s / maxOf(1, secs))).coerceAtMost(maxWidth - 14.dp), y = 1.dp))
+                        modifier = Modifier.offset(x = (eyeW + (maxWidth - eyeW) * (s / maxOf(1, secs))).coerceAtMost(maxWidth - 14.dp), y = 2.dp))
                 }
+                for (m in project.markers) {
+                    Box(Modifier.offset(x = eyeW + (maxWidth - eyeW) * (m.timeMs.toFloat() / project.durationMs.toFloat()), y = 13.dp)
+                        .size(width = 2.dp, height = 6.dp).background(Color(0xFF80DEEA))
+                        .clickable { playhead = m.timeMs })
+                }
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(KfColors.Divider))
             }
-            Column(Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
-            for (layer in project.layers.reversed()) {
-                val isSel = layer.id == selectedId
-                Row(Modifier.fillMaxWidth().height(32.dp)
-                    .background(if (isSel) Color(0xFF2A2440) else Color.Transparent)
-                    .clickable { selectedId = layer.id },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("${if (layer.visible) "👁" else "—"} ${layer.name}", fontSize = 11.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(96.dp))
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                        val dur = project.durationMs.toFloat()
-                        val left = (layer.startMs / dur * maxWidth.value).dp
-                        val wdt = ((layer.endMs - layer.startMs) / dur * maxWidth.value).dp.coerceAtLeast(12.dp)
-                        Box(Modifier.offset(x = left).width(wdt).fillMaxHeight(0.78f)
-                            .background(KfColors.track(layer.type, layer.colorArgb, layer.labelColorArgb),
-                                androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                            .then(if (isSel) Modifier.border(1.5.dp, Color.White, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)) {
-                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                                // White in-cap with black triangle (Keyflow track start handle)
-                                Box(Modifier.width(16.dp).fillMaxHeight()
-                                    .background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
-                                    contentAlignment = Alignment.Center) {
-                                    Text("◀", color = Color.Black, fontSize = 8.sp)
-                                }
-                                if (wdt > 80.dp) Text(layer.name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-                                Spacer(Modifier.weight(1f))
-                                if (wdt > 110.dp) Text("≡", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
-                            }
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp).heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                for (layer in project.layers.reversed()) {
+                    val isSel = layer.id == selectedId
+                    Row(Modifier.fillMaxWidth().height(34.dp)
+                        .background(if (isSel) Color(0xFF241E33) else Color.Transparent)
+                        .clickable { selectedId = layer.id },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        // Fixed eye column — every track aligns to this anchor.
+                        Box(Modifier.width(eyeW).fillMaxHeight().clickable {
+                            val l = project.layers.firstOrNull { it.id == layer.id }
+                            if (l != null) { l.visible = !l.visible; bump() }
+                        }, contentAlignment = Alignment.Center) {
+                            KfIcon(if (layer.visible) "eye" else "eyeOff",
+                                tint = if (layer.visible) Color.White else KfColors.TextFaint, size = 20.dp)
                         }
-                        if (isSel) for (k in layer.keyframes) {
-                            Text("◆", color = Color(0xFFFFC107), fontSize = 10.sp,
-                                modifier = Modifier.offset(x = (k.timeMs / dur * maxWidth.value).dp, y = 6.dp)
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            val dur = project.durationMs.toFloat()
+                            val left = (layer.startMs / dur * maxWidth.value).dp
+                            val wdt = ((layer.endMs - layer.startMs) / dur * maxWidth.value).dp.coerceAtLeast(14.dp)
+                            Box(Modifier.align(Alignment.CenterStart).offset(x = left).width(wdt).height(26.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                .background(KfColors.track(layer.type, layer.colorArgb, layer.labelColorArgb))
+                                .then(if (isSel) Modifier.border(1.5.dp, Color.White, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)) else Modifier)) {
+                                // Filmstrip stripes (video/text/solid clips, as in Keyflow)
+                                if (layer.type != LayerType.AUDIO) Canvas(Modifier.fillMaxSize()) {
+                                    var x = 6f
+                                    while (x < size.width) {
+                                        drawLine(Color.White.copy(alpha = 0.16f), Offset(x, 0f), Offset(x, size.height), 1.5f)
+                                        x += 7f
+                                    }
+                                }
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    // White in-cap with triangle (clip start handle)
+                                    Box(Modifier.width(18.dp).fillMaxHeight()
+                                        .background(Color.White, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp)),
+                                        contentAlignment = Alignment.Center) {
+                                        Text("\u25c0", color = Color.Black, fontSize = 8.sp)
+                                    }
+                                    if (wdt > 64.dp) Text(layer.name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                                    Spacer(Modifier.weight(1f))
+                                    if (wdt > 110.dp) KfIcon("list", Color.White.copy(alpha = 0.85f), 15.dp, Modifier.padding(end = 8.dp))
+                                }
+                            }
+                            if (isSel) for (k in layer.keyframes) {
+                                Box(Modifier.align(Alignment.CenterStart)
+                                    .offset(x = (k.timeMs / dur * maxWidth.value).dp)
+                                    .size(9.dp)
+                                    .graphicsLayer { rotationZ = 45f }
+                                    .background(Color(0xFFFFC107))
                                     .clickable { playhead = k.timeMs })
+                            }
                         }
                     }
                 }
             }
-        }
 
-            // Green playhead line + time bubble over the tracks
+            // Green playhead line + centred time bubble over ruler and tracks
             val frac = (playhead.toFloat() / project.durationMs.toFloat()).coerceIn(0f, 1f)
-            val phX = { (96.dp + (maxWidth - 96.dp) * frac) }
-            Box(Modifier.offset(x = phX()).width(2.dp).fillMaxHeight().background(KfColors.Accent))
-            Box(Modifier.offset(x = phX() - 18.dp, y = 0.dp)
-                .background(KfColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                Text(fmtTime(playhead), color = Color.Black, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            val phX = eyeW + (maxWidth - eyeW) * frac
+            Box(Modifier.offset(x = phX).width(2.dp).fillMaxHeight().background(KfColors.Accent))
+            Box(Modifier.offset(x = (phX - 28.dp).coerceIn(0.dp, maxOf(0.dp, maxWidth - 56.dp)), y = 0.dp)
+                .width(56.dp)
+                .background(KfColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                Text(fmtTime(playhead), color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
         }
 
@@ -948,22 +979,24 @@ fun EditorScreen(
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             @Composable
-            fun AddItem(glyph: String, label: String, pro: Boolean = false, onClick: () -> Unit) {
-                Column(Modifier.width(68.dp).clickable { onClick() }.padding(vertical = 4.dp),
+            fun AddItem(icon: String, label: String, pro: Boolean = false, onClick: () -> Unit) {
+                Column(Modifier.width(64.dp).clickable { onClick() }.padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(contentAlignment = Alignment.TopEnd) {
-                        Text(glyph, color = Color.White, fontSize = 25.sp)
-                        if (pro) Box(Modifier.background(KfColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                    Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+                        KfIcon(icon, Color.White, 27.dp)
+                        if (pro) Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)
+                            .background(KfColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
                             .padding(horizontal = 4.dp, vertical = 1.dp)) {
                             Text("PRO", color = Color.Black, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(label, color = Color(0xFFBDBDBD), fontSize = 11.sp)
+                    Spacer(Modifier.height(2.dp))
+                    Text(label, color = Color(0xFFBDBDBD), fontSize = 11.sp, maxLines = 1)
                 }
             }
-            AddItem("▣", "Media") { mediaTab = "Photos"; showMediaPicker = true }
+            AddItem("media", "Media") { mediaTab = "Photos"; showMediaPicker = true }
             Box {
-                AddItem("⬡", "3D") { show3dMenu = true }
+                AddItem("cube", "3D") { show3dMenu = true }
                 DropdownMenu(expanded = show3dMenu, onDismissRequest = { show3dMenu = false }, containerColor = KfColors.Surface) {
                     DropdownMenuItem(text = { Text("⬡  Import model") }, onClick = { show3dMenu = false; pickModel.launch(arrayOf("*/*")) })
                     DropdownMenuItem(text = { Text("T  3D Text") }, onClick = { show3dMenu = false; addLayer(LayerType.MODEL_3D, null, "3D Text"); mutate { it.is3d = true } })
@@ -971,22 +1004,22 @@ fun EditorScreen(
                     DropdownMenuItem(text = { Text("⬡  3D Scene") }, onClick = { show3dMenu = false; addLayer(LayerType.NULL, null, "3D Scene") })
                 }
             }
-            AddItem("T", "Text") { addLayer(LayerType.TEXT, null, "Keyflow Text"); status = "Text layer added — edit it in the Text tab" }
-            AddItem("▩", "Solid") { addLayer(LayerType.SOLID, null, "Solid Color 1", color = 0xFF1A1A2E) }
-            AddItem("◐", "Adjustment") { addLayer(LayerType.ADJUSTMENT, null, "Adjustment", color = 0xFF1E88E5) }
-            AddItem("✛", "Null") { addLayer(LayerType.NULL, null, "Null") }
-            AddItem("◆", "Shape") { addLayer(LayerType.SHAPE, null, "Shape", color = 0xFF26A69A) }
-            AddItem("✒", "Vector") { addLayer(LayerType.SHAPE, null, "Vector"); shapeMode = true; status = "Vector: tap the canvas to add path points" }
-            AddItem("◎", "Camera", pro = true) { addLayer(LayerType.CAMERA, null, "Camera 1") }
-            TextButton(onClick = {
+            AddItem("text", "Text") { addLayer(LayerType.TEXT, null, "Keyflow Text"); status = "Text layer added — edit it in the Text tab" }
+            AddItem("solid", "Solid") { addLayer(LayerType.SOLID, null, "Solid Color 1", color = 0xFF1A1A2E) }
+            AddItem("adjustment", "Adjustment") { addLayer(LayerType.ADJUSTMENT, null, "Adjustment", color = 0xFF1E88E5) }
+            AddItem("null", "Null") { addLayer(LayerType.NULL, null, "Null") }
+            AddItem("shape", "Shape") { addLayer(LayerType.SHAPE, null, "Shape", color = 0xFF26A69A) }
+            AddItem("vector", "Vector") { addLayer(LayerType.SHAPE, null, "Vector"); shapeMode = true; status = "Vector: tap the canvas to add path points" }
+            AddItem("camera", "Camera", pro = true) { addLayer(LayerType.CAMERA, null, "Camera 1") }
+            AddItem("music", "Audio") {
                 if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_MEDIA_AUDIO)
                     == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     showAudioLibrary = true
                 } else {
                     audioPermLauncher.launch(android.Manifest.permission.READ_MEDIA_AUDIO)
                 }
-            }) { Text("+ Audio Library") }
-            TextButton(onClick = { pickPsd.launch(arrayOf("*/*")) }) { Text("+ PSD") }
+            }
+            AddItem("psd", "PSD") { pickPsd.launch(arrayOf("*/*")) }
         }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 
@@ -1039,12 +1072,12 @@ fun EditorScreen(
                     Box(Modifier.weight(1f).fillMaxHeight().clickable {
                         if (selC != null) mutate { it.startMs = playhead.coerceIn(it.startMs, it.endMs - 100) }
                         status = "Trim start to playhead"
-                    }, contentAlignment = Alignment.Center) { Text("◀❘", color = KfColors.Accent, fontWeight = FontWeight.Bold) }
+                    }, contentAlignment = Alignment.Center) { KfIcon("trimL", KfColors.Accent, 24.dp) }
                     Box(Modifier.width(1.dp).fillMaxHeight().background(KfColors.Divider))
                     Box(Modifier.weight(1f).fillMaxHeight().clickable {
                         if (selC != null) mutate { it.endMs = playhead.coerceIn(it.startMs + 100, it.endMs) }
                         status = "Trim end to playhead"
-                    }, contentAlignment = Alignment.Center) { Text("❘▶", color = KfColors.Accent, fontWeight = FontWeight.Bold) }
+                    }, contentAlignment = Alignment.Center) { KfIcon("trimR", KfColors.Accent, 24.dp) }
                     Box(Modifier.width(1.dp).fillMaxHeight().background(KfColors.Divider))
                     Box(Modifier.weight(1f).fillMaxHeight().clickable {
                         if (selC != null && playhead > selC.startMs && playhead < selC.endMs) {
@@ -1059,7 +1092,7 @@ fun EditorScreen(
                             project.layers.add(project.layers.indexOf(selC) + 1, copy); bump()
                             status = "Split at playhead"
                         } else status = "Move the playhead inside the layer to split"
-                    }, contentAlignment = Alignment.Center) { Text("✂", color = KfColors.Accent, fontSize = 18.sp) }
+                    }, contentAlignment = Alignment.Center) { KfIcon("split", KfColors.Accent, 24.dp) }
                     Box(Modifier.width(1.dp).fillMaxHeight().background(KfColors.Divider))
                     Box(Modifier.weight(1f).fillMaxHeight().clickable {
                         if (selC != null) {
@@ -1068,29 +1101,35 @@ fun EditorScreen(
                             selectedId = project.layers.getOrNull(idx)?.id ?: project.layers.lastOrNull()?.id
                             status = "Layer deleted"
                         }
-                    }, contentAlignment = Alignment.Center) { Text("🗑", color = KfColors.Danger, fontSize = 18.sp) }
+                    }, contentAlignment = Alignment.Center) { KfIcon("trash", KfColors.Danger, 24.dp) }
                 }
                 Spacer(Modifier.height(12.dp))
                 // Contextual action bar (scrollable)
                 val items: List<Triple<String, String, () -> Unit>> = if (selC?.type == LayerType.TEXT) listOf(
-                    Triple("✎", "Edit Text") { tab = "Text"; panelOpen = true },
-                    Triple("◉", "Animate") { tab = "Anim"; panelOpen = true },
-                    Triple("✥", "Move") { tab = "Transform"; panelOpen = true },
-                    Triple("◯", "Mask") { tab = "Mask"; panelOpen = true },
-                    Triple("△", "Puppet") { tab = "Mask"; panelOpen = true; puppetMode = true },
-                    Triple("☰", "Parameters") { tab = "Anim"; panelOpen = true }
+                    Triple("edit", "Edit Text") { tab = "Text"; panelOpen = true },
+                    Triple("diamond", "Animate") { tab = "Anim"; panelOpen = true },
+                    Triple("move", "Move") { tab = "Transform"; panelOpen = true },
+                    Triple("mask", "Mask") { tab = "Mask"; panelOpen = true },
+                    Triple("puppet", "Puppet") { tab = "Mask"; panelOpen = true; puppetMode = true },
+                    Triple("params", "Parameters") { tab = "Anim"; panelOpen = true }
                 ) else listOf(
-                    Triple("✎", "Edit") { tab = "Layer"; panelOpen = true },
-                    Triple("✥", "Move") { tab = "Transform"; panelOpen = true },
-                    Triple("◯", "Mask") { tab = "Mask"; panelOpen = true },
-                    Triple("△", "Puppet") { tab = "Mask"; panelOpen = true; puppetMode = true },
-                    Triple("☰", "Parameters") { tab = "Anim"; panelOpen = true }
+                    Triple("edit", "Edit") { tab = "Layer"; panelOpen = true },
+                    Triple("move", "Move") { tab = "Transform"; panelOpen = true },
+                    Triple("mask", "Mask") { tab = "Mask"; panelOpen = true },
+                    Triple("puppet", "Puppet") { tab = "Mask"; panelOpen = true; puppetMode = true },
+                    Triple("params", "Parameters") { tab = "Anim"; panelOpen = true }
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Box(Modifier.width(36.dp).height(44.dp).clickable { panelOpen = true }, contentAlignment = Alignment.Center) {
+                        KfIcon("chevL", KfColors.Accent, 24.dp)
+                    }
+                    Box(Modifier.width(1.dp).height(30.dp).align(Alignment.CenterVertically).background(KfColors.Divider))
                     for ((glyph, label, action) in items) {
                         Column(Modifier.width(64.dp).clickable { action() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(glyph, color = Color.White, fontSize = 22.sp)
-                            Text(label, color = KfColors.TextDim, fontSize = 10.sp)
+                            Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+                                KfIcon(glyph, Color.White, 26.dp)
+                            }
+                            Text(label, color = KfColors.TextDim, fontSize = 10.sp, maxLines = 1)
                         }
                     }
                 }
@@ -1102,7 +1141,7 @@ fun EditorScreen(
             Column(Modifier.width(46.dp).fillMaxHeight().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.size(38.dp).align(Alignment.CenterHorizontally).clip(CircleShape)
                     .clickable { panelOpen = false }, contentAlignment = Alignment.Center) {
-                    Text("✕", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    KfIcon("x", Color.White, 20.dp)
                 }
                 Box(Modifier.size(38.dp).align(Alignment.CenterHorizontally).clip(CircleShape)
                     .clickable {
@@ -1110,11 +1149,11 @@ fun EditorScreen(
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         status = "Keyframe at ${fmtTime(playhead)}"
                     }, contentAlignment = Alignment.Center) {
-                    Text("◆", color = KfColors.Accent, fontSize = 18.sp)
+                    KfIcon("diamond", KfColors.Accent, 18.dp)
                 }
                 val rail = listOf(
-                    "Transform" to "▣", "Layer" to "☰", "Text" to "T", "Effects" to "✦",
-                    "Mask" to "◎", "Graph" to "⌁", "Anim" to "◉", "3D/Roto" to "⬡"
+                    "Transform" to "transform", "Layer" to "list", "Text" to "text", "Effects" to "sparkle",
+                    "Mask" to "mask", "Graph" to "graph", "Anim" to "diamond", "3D/Roto" to "cube"
                 )
                 for ((t, glyph) in rail) {
                     val active = tab == t
@@ -1123,7 +1162,7 @@ fun EditorScreen(
                         .background(if (active) KfColors.ChipSelected else Color.Transparent)
                         .clickable { tab = t },
                         contentAlignment = Alignment.Center) {
-                        Text(glyph, color = if (active) KfColors.Accent else KfColors.TextDim, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        KfIcon(glyph, if (active) KfColors.Accent else KfColors.TextDim, 20.dp)
                     }
                 }
             }
@@ -1853,7 +1892,7 @@ fun EditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(p.name, Modifier.width(110.dp), style = MaterialTheme.typography.bodySmall)
                             Slider(p.value, { v -> mutate { it.parameters[idx].value = v } }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { mutate { it.parameters.removeAt(idx) } }) { Text("✕") }
+                            TextButton(onClick = { mutate { it.parameters.removeAt(idx) } }) { KfIcon("x", KfColors.TextDim, 16.dp) }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1997,7 +2036,7 @@ fun EditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(m.name, Modifier.width(110.dp), style = MaterialTheme.typography.bodySmall)
                             Slider(m.value, { v -> mutate { it.morphs[idx].value = v } }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { mutate { it.morphs.removeAt(idx) } }) { Text("✕") }
+                            TextButton(onClick = { mutate { it.morphs.removeAt(idx) } }) { KfIcon("x", KfColors.TextDim, 16.dp) }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -2230,7 +2269,9 @@ fun EditorScreen(
         // Top bar — project state vs layer-selected state (Keyflow pattern)
         val topSel = project.layers.firstOrNull { it.id == selectedId }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text("‹", color = Color.White, fontSize = 30.sp, modifier = Modifier.clickable { onBack() }.padding(horizontal = 8.dp))
+            Box(Modifier.size(40.dp).clickable { onBack() }, contentAlignment = Alignment.Center) {
+                KfIcon("back", Color.White, 26.dp)
+            }
             Column(Modifier.weight(1f)) {
                 Text(topSel?.name ?: project.name,
                     color = if (topSel == null) Color.White else Color(0xFFBDBDBD),
@@ -2238,9 +2279,12 @@ fun EditorScreen(
                 if (topSel == null) Text("${fmtTc(playhead)} / ${fmtTc(project.durationMs)}", color = KfColors.TextDim, fontSize = 12.sp)
             }
             if (topSel == null) {
-                Text("↻3D", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { show3DView = true }.padding(8.dp))
-                Text("⚙", color = Color.White, fontSize = 22.sp, modifier = Modifier.clickable { showProjSettings = true }.padding(8.dp))
+                Box(Modifier.size(42.dp).clickable { show3DView = true }, contentAlignment = Alignment.Center) {
+                    KfIcon("orbit3d", Color.White, 28.dp)
+                }
+                Box(Modifier.size(42.dp).clickable { showProjSettings = true }, contentAlignment = Alignment.Center) {
+                    KfIcon("gear", Color.White, 26.dp)
+                }
                 Spacer(Modifier.width(4.dp))
                 Button(onClick = onExport, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = KfColors.Accent, contentColor = Color.Black),
@@ -2248,19 +2292,23 @@ fun EditorScreen(
                     Text("Export", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             } else {
-                Text("⬡", color = if (topSel.is3d) KfColors.Accent else Color.White, fontSize = 24.sp,
-                    modifier = Modifier.clickable { mutate { it.is3d = !it.is3d } }.padding(6.dp))
+                Box(Modifier.size(42.dp).clickable { mutate { it.is3d = !it.is3d } }, contentAlignment = Alignment.Center) {
+                    KfIcon("cube", if (topSel.is3d) KfColors.Accent else Color.White, 26.dp)
+                }
                 Switch(topSel.motionBlur, { v -> mutate { it.motionBlur = v } },
                     colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF616161)))
-                Text("Parent", color = Color.White, fontSize = 12.sp,
-                    modifier = Modifier.clickable {
-                        val idx = project.layers.indexOf(topSel)
-                        val parent = project.layers.getOrNull(idx - 1)
-                        mutate { it.parentName = parent?.name ?: "" }
-                        status = "Parent: ${parent?.name ?: "None"}"
-                    }.padding(6.dp))
+                Box(Modifier.size(42.dp).clickable {
+                    val idx = project.layers.indexOf(topSel)
+                    val parent = project.layers.getOrNull(idx - 1)
+                    mutate { it.parentName = parent?.name ?: "" }
+                    status = "Parent: ${parent?.name ?: "None"}"
+                }, contentAlignment = Alignment.Center) {
+                    KfIcon("parent", Color.White, 26.dp)
+                }
                 Box {
-                    Text("⋮", color = Color.White, fontSize = 24.sp, modifier = Modifier.clickable { showTopMore = true }.padding(6.dp))
+                    Box(Modifier.size(42.dp).clickable { showTopMore = true }, contentAlignment = Alignment.Center) {
+                        KfIcon("dots", Color.White, 24.dp)
+                    }
                     DropdownMenu(expanded = showTopMore, onDismissRequest = { showTopMore = false },
                         containerColor = KfColors.Surface) {
                         Text("Label color", color = KfColors.TextDim, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
@@ -2401,7 +2449,7 @@ fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<F
 
 /** Hold-to-repeat frame-step button (press-and-hold scrubs repeatedly). */
 @Composable
-fun HoldStepButton(label: String, onStep: () -> Unit) {
+fun HoldStepButton(icon: String, onStep: () -> Unit) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         Modifier.size(44.dp)
@@ -2418,7 +2466,7 @@ fun HoldStepButton(label: String, onStep: () -> Unit) {
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium)
+        KfIcon(icon, Color.White, 26.dp)
     }
 }
 

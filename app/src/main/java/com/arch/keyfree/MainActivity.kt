@@ -289,7 +289,7 @@ fun HomeScreen(
             Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
                 .border(1.dp, Color(0xFF3A3A3E), androidx.compose.foundation.shape.CircleShape)
                 .clickable { onSettings() }, contentAlignment = Alignment.Center) {
-                Text("⚙", color = Color.White, fontSize = 20.sp)
+                KfIcon("gear", Color.White, 22.dp)
             }
         }
         Spacer(Modifier.height(28.dp))

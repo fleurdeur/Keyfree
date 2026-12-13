@@ -86,21 +86,21 @@ fun AnimatorSheet(
                                     layer.textAnimators[idx - 1] = layer.textAnimators[idx]
                                     layer.textAnimators[idx] = prev; onChanged()
                                 }
-                            }) { Text("↑", color = KfColors.TextDim) }
+                            }) { KfIcon("chevU", KfColors.TextDim, 18.dp) }
                             TextButton(onClick = {
                                 if (idx < layer.textAnimators.size - 1) {
                                     val next = layer.textAnimators[idx + 1]
                                     layer.textAnimators[idx + 1] = layer.textAnimators[idx]
                                     layer.textAnimators[idx] = next; onChanged()
                                 }
-                            }) { Text("↓", color = KfColors.TextDim) }
+                            }) { KfIcon("chevD", KfColors.TextDim, 18.dp) }
                             TextButton(onClick = {
                                 layer.textAnimators.add(a.copy(name = "Animator ${layer.textAnimators.size + 1}"))
                                 onChanged(); onStatus("Animator duplicated")
-                            }) { Text("⧉", color = KfColors.TextDim) }
+                            }) { KfIcon("copy", KfColors.TextDim, 18.dp) }
                             TextButton(onClick = {
                                 layer.textAnimators.removeAt(idx); onChanged(); onStatus("Animator deleted")
-                            }) { Text("✕", color = KfColors.Danger) }
+                            }) { KfIcon("x", KfColors.Danger, 18.dp) }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("CHAR" to "Per Character", "WORD" to "Per Word", "LINE" to "Per Line").forEach { (u, label) ->

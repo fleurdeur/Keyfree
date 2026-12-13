@@ -2,7 +2,7 @@
 
 **Keyfree** is a free, open-source, native Android video/compositing editor — inspired by Keyflow, rebuilt from scratch in Kotlin/Jetpack Compose. No paywalls, no ads, no subscription: every tool and effect is free, forever.
 
-> Status: v0.2.2 - core editor with the full feature surface below, plus real MP4 export and the remaining editor surfaces (3D View, expression/behaviour editors, dead-frame scan, crash & problem reports).
+> Status: v0.2.3 - core editor with the full feature surface below, real MP4 export, the remaining editor surfaces (3D View, expression/behaviour editors, dead-frame scan, crash & problem reports), and a rebuilt in-project UI: canvas line icons throughout, aligned timeline (fixed eye column, ruler scrubbing, filmstrip clips).
 
 ## Features
 
