@@ -32,6 +32,12 @@ enum class EffectId(val label: String, val category: EffectCategory, val wasProI
     DISSOLVE("Dissolve", EffectCategory.TRANSITION),
     FIND_EDGES_FREE("Find Edges (basic)", EffectCategory.STYLIZE),
     TWITCH_FREE("Twitch (basic)", EffectCategory.DISTORT),
+    VIGNETTE("Vignette", EffectCategory.STYLIZE),
+    FILL("Fill", EffectCategory.CONTROLS),
+    DROP_SHADOW("Drop Shadow", EffectCategory.STYLIZE),
+    BORDER("Border", EffectCategory.STYLIZE),
+    PIXELATE_LED("Pixelate / LED", EffectCategory.STYLIZE),
+    REPEATER("Repeater", EffectCategory.CONTROLS),
 
     // Vault effects in Keyflow (signer-encrypted there; all free here)
     AUDIO_SPECTRUM("Audio Spectrum", EffectCategory.GENERATE, true),
@@ -183,7 +189,53 @@ data class Layer(
     var collapsedTransform: Boolean = false,
     var cameraAperture: Float = 0.3f,
     var cameraFocus: Float = 0.5f,
-    var shapeGradient: Boolean = false
+    var shapeGradient: Boolean = false,
+    var labelColorArgb: Long = 0, // 0 = automatic (by type); else timeline track colour
+    var flipH: Boolean = false,
+    var flipV: Boolean = false,
+    var textAlign: Int = 1, // 0 left, 1 center, 2 right
+    var paragraphBox: Boolean = false,
+    var textSpacing: Float = 0f,
+    var lineHeight: Float = 1.2f,
+    // 3D / rig / light / material state (stored; rendered where the engine supports it)
+    var autoColliders: Boolean = false,
+    var colliderRadius: Float = 0.5f,
+    var lightIntensity: Float = 0.7f,
+    var lightCone: Float = 45f,
+    var lightFeather: Float = 0.4f,
+    var lightFalloff: Float = 0.5f,
+    var castsShadows: Boolean = true,
+    var shadowDarkness: Float = 0.6f,
+    var shadowSoftness: Float = 0.4f,
+    var boneReach: Float = 0.6f,
+    var boneSoftness: Float = 0.5f,
+    var brushSize: Float = 30f,
+    var morphs: MutableList<ParamSlider> = mutableListOf(),
+    var materialStyle: String = "Realistic", // Realistic, Toon
+    var envUri: String = "",
+    var metal: Boolean = false,
+    var hideBones: Boolean = false,
+    var xray: Boolean = false,
+    var shadowFloor: Boolean = false,
+    var floorOffset: Float = 0f,
+    var clipSpeed: Float = 1f,
+    var clipLoop: Boolean = true,
+    var clipStart: Float = 0f,
+    // Shape / vector
+    var taperStart: Float = 0f, var taperEnd: Float = 0f, var taperEase: Float = 0.5f,
+    var trimCap: String = "Round", var trimJoin: String = "Round",
+    var dashOn: Boolean = false, var dashGap: Float = 8f, var dashOffset: Float = 0f,
+    var evenOdd: Boolean = false, var shapeGradientType: String = "Linear",
+    // Text path options
+    var pathReverse: Boolean = false, var pathPerp: Boolean = false,
+    var pathForceAlign: Boolean = false, var pathMarginStart: Float = 0f, var pathMarginEnd: Float = 0f,
+    // Puppet physics
+    var puppetDensity: Float = 0.5f, var puppetExpansion: Float = 0f,
+    var swaySpeed: Float = 1f, var swayStrength: Float = 0.5f, var swayWave: Float = 0.5f,
+    var swayTip: Float = 0.5f, var swayRandom: Float = 0.3f, var swaySeed: Float = 1f,
+    var physStiffness: Float = 0.5f, var physDamping: Float = 0.5f, var physGravity: Float = 0.5f, var physWind: Float = 0.2f,
+    // Roto
+    var rotoEdge: Float = 0.5f, var rotoSmooth: Float = 0.5f
 ) {
     fun activeAt(tMs: Long) = visible && tMs in startMs until endMs
 
@@ -316,7 +368,32 @@ data class Layer(
         put("stabilizerSmoothness", stabilizerSmoothness.toDouble()); put("stabilizerMethod", stabilizerMethod)
         put("warpOn", warpOn); put("collapsedTransform", collapsedTransform)
         put("cameraAperture", cameraAperture.toDouble()); put("cameraFocus", cameraFocus.toDouble())
-        put("shapeGradient", shapeGradient)
+        put("shapeGradient", shapeGradient); put("labelColor", labelColorArgb)
+        put("flipH", flipH); put("flipV", flipV)
+        put("textAlign", textAlign); put("paragraphBox", paragraphBox)
+        put("textSpacing", textSpacing.toDouble()); put("lineHeight", lineHeight.toDouble())
+        put("autoColliders", autoColliders); put("colliderRadius", colliderRadius.toDouble())
+        put("lightIntensity", lightIntensity.toDouble()); put("lightCone", lightCone.toDouble())
+        put("lightFeather", lightFeather.toDouble()); put("lightFalloff", lightFalloff.toDouble())
+        put("castsShadows", castsShadows); put("shadowDarkness", shadowDarkness.toDouble()); put("shadowSoftness", shadowSoftness.toDouble())
+        put("boneReach", boneReach.toDouble()); put("boneSoftness", boneSoftness.toFloat().toDouble()); put("brushSize", brushSize.toDouble())
+        put("materialStyle", materialStyle); put("envUri", envUri); put("metal", metal)
+        put("hideBones", hideBones); put("xray", xray); put("shadowFloor", shadowFloor); put("floorOffset", floorOffset.toDouble())
+        put("clipSpeed", clipSpeed.toDouble()); put("clipLoop", clipLoop); put("clipStart", clipStart.toDouble())
+        put("taperStart", taperStart.toDouble()); put("taperEnd", taperEnd.toDouble()); put("taperEase", taperEase.toDouble())
+        put("trimCap", trimCap); put("trimJoin", trimJoin); put("dashOn", dashOn); put("dashGap", dashGap.toDouble()); put("dashOffset", dashOffset.toDouble())
+        put("evenOdd", evenOdd); put("shapeGradientType", shapeGradientType)
+        put("pathReverse", pathReverse); put("pathPerp", pathPerp); put("pathForceAlign", pathForceAlign)
+        put("pathMarginStart", pathMarginStart.toDouble()); put("pathMarginEnd", pathMarginEnd.toDouble())
+        put("puppetDensity", puppetDensity.toDouble()); put("puppetExpansion", puppetExpansion.toDouble())
+        put("swaySpeed", swaySpeed.toDouble()); put("swayStrength", swayStrength.toDouble()); put("swayWave", swayWave.toDouble())
+        put("swayTip", swayTip.toDouble()); put("swayRandom", swayRandom.toDouble()); put("swaySeed", swaySeed.toDouble())
+        put("physStiffness", physStiffness.toDouble()); put("physDamping", physDamping.toDouble())
+        put("physGravity", physGravity.toDouble()); put("physWind", physWind.toDouble())
+        put("rotoEdge", rotoEdge.toDouble()); put("rotoSmooth", rotoSmooth.toDouble())
+        put("morphs", JSONArray().apply {
+            morphs.forEach { put(JSONObject().apply { put("name", it.name); put("value", it.value.toDouble()); put("drives", it.drives) }) }
+        })
         fun pinsJson(list: List<PuppetPin>) = JSONArray().apply {
             list.forEach { put(JSONObject().apply { put("x", it.x.toDouble()); put("y", it.y.toDouble()); put("stiff", it.stiff) }) }
         }
@@ -398,6 +475,35 @@ data class Layer(
             l.collapsedTransform = o.optBoolean("collapsedTransform", false)
             l.cameraAperture = o.optDouble("cameraAperture", 0.3).toFloat(); l.cameraFocus = o.optDouble("cameraFocus", 0.5).toFloat()
             l.shapeGradient = o.optBoolean("shapeGradient", false)
+            l.labelColorArgb = o.optLong("labelColor", 0); l.flipH = o.optBoolean("flipH", false); l.flipV = o.optBoolean("flipV", false)
+            l.textAlign = o.optInt("textAlign", 1); l.paragraphBox = o.optBoolean("paragraphBox", false)
+            l.textSpacing = o.optDouble("textSpacing", 0.0).toFloat(); l.lineHeight = o.optDouble("lineHeight", 1.2).toFloat()
+            l.autoColliders = o.optBoolean("autoColliders", false); l.colliderRadius = o.optDouble("colliderRadius", 0.5).toFloat()
+            l.lightIntensity = o.optDouble("lightIntensity", 0.7).toFloat(); l.lightCone = o.optDouble("lightCone", 45.0).toFloat()
+            l.lightFeather = o.optDouble("lightFeather", 0.4).toFloat(); l.lightFalloff = o.optDouble("lightFalloff", 0.5).toFloat()
+            l.castsShadows = o.optBoolean("castsShadows", true); l.shadowDarkness = o.optDouble("shadowDarkness", 0.6).toFloat(); l.shadowSoftness = o.optDouble("shadowSoftness", 0.4).toFloat()
+            l.boneReach = o.optDouble("boneReach", 0.6).toFloat(); l.boneSoftness = o.optDouble("boneSoftness", 0.5).toFloat(); l.brushSize = o.optDouble("brushSize", 30.0).toFloat()
+            l.materialStyle = o.optString("materialStyle", "Realistic"); l.envUri = o.optString("envUri", "")
+            l.metal = o.optBoolean("metal", false); l.hideBones = o.optBoolean("hideBones", false); l.xray = o.optBoolean("xray", false)
+            l.shadowFloor = o.optBoolean("shadowFloor", false); l.floorOffset = o.optDouble("floorOffset", 0.0).toFloat()
+            l.clipSpeed = o.optDouble("clipSpeed", 1.0).toFloat(); l.clipLoop = o.optBoolean("clipLoop", true); l.clipStart = o.optDouble("clipStart", 0.0).toFloat()
+            l.taperStart = o.optDouble("taperStart", 0.0).toFloat(); l.taperEnd = o.optDouble("taperEnd", 0.0).toFloat(); l.taperEase = o.optDouble("taperEase", 0.5).toFloat()
+            l.trimCap = o.optString("trimCap", "Round"); l.trimJoin = o.optString("trimJoin", "Round")
+            l.dashOn = o.optBoolean("dashOn", false); l.dashGap = o.optDouble("dashGap", 8.0).toFloat(); l.dashOffset = o.optDouble("dashOffset", 0.0).toFloat()
+            l.evenOdd = o.optBoolean("evenOdd", false); l.shapeGradientType = o.optString("shapeGradientType", "Linear")
+            l.pathReverse = o.optBoolean("pathReverse", false); l.pathPerp = o.optBoolean("pathPerp", false); l.pathForceAlign = o.optBoolean("pathForceAlign", false)
+            l.pathMarginStart = o.optDouble("pathMarginStart", 0.0).toFloat(); l.pathMarginEnd = o.optDouble("pathMarginEnd", 0.0).toFloat()
+            l.puppetDensity = o.optDouble("puppetDensity", 0.5).toFloat(); l.puppetExpansion = o.optDouble("puppetExpansion", 0.0).toFloat()
+            l.swaySpeed = o.optDouble("swaySpeed", 1.0).toFloat(); l.swayStrength = o.optDouble("swayStrength", 0.5).toFloat(); l.swayWave = o.optDouble("swayWave", 0.5).toFloat()
+            l.swayTip = o.optDouble("swayTip", 0.5).toFloat(); l.swayRandom = o.optDouble("swayRandom", 0.3).toFloat(); l.swaySeed = o.optDouble("swaySeed", 1.0).toFloat()
+            l.physStiffness = o.optDouble("physStiffness", 0.5).toFloat(); l.physDamping = o.optDouble("physDamping", 0.5).toFloat()
+            l.physGravity = o.optDouble("physGravity", 0.5).toFloat(); l.physWind = o.optDouble("physWind", 0.2).toFloat()
+            l.rotoEdge = o.optDouble("rotoEdge", 0.5).toFloat(); l.rotoSmooth = o.optDouble("rotoSmooth", 0.5).toFloat()
+            o.optJSONArray("morphs")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { mm ->
+                    l.morphs.add(ParamSlider(mm.optString("name", "Morph"), mm.optDouble("value", 0.0).toFloat(), mm.optString("drives", "MORPH")))
+                }
+            }
             fun readPins(key: String, into: MutableList<PuppetPin>) {
                 o.optJSONArray(key)?.let { arr ->
                     for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p ->

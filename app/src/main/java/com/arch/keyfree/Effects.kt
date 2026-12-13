@@ -15,7 +15,7 @@ import kotlin.math.sin
 object PreviewQuality {
     const val LOW = 0; const val MEDIUM = 1; const val HIGH = 2; const val FULL = 3
     @Volatile var level: Int = HIGH
-    fun label(l: Int) = listOf("Low", "Medium", "High", "Full")[l.coerceIn(0, 3)]
+    fun label(l: Int) = listOf("Quarter", "Third", "Half", "Full")[l.coerceIn(0, 3)]
     fun blurScale(): Float = when (level) { LOW -> 0.35f; MEDIUM -> 0.65f; HIGH -> 1f; else -> 1.4f }
     fun proceduralDensity(): Float = when (level) { LOW -> 0f; MEDIUM -> 0.5f; HIGH -> 1f; else -> 1.5f }
     fun maxDim(): Int = when (level) { LOW -> 360; MEDIUM -> 720; HIGH -> 1080; else -> 2160 }
@@ -187,6 +187,7 @@ fun Modifier.applyLayerEffects(layer: Layer, timeMs: Long): Modifier {
 }
 
 fun isProceduralOverlay(effectId: String): Boolean = effectId in setOf(
+    EffectId.VIGNETTE.name, EffectId.FILL.name, EffectId.BORDER.name, EffectId.PIXELATE_LED.name,
     EffectId.STARFIELD.name, EffectId.FRACTAL_NOISE.name, EffectId.LIGHTNING.name,
     EffectId.PARTICULATE.name, EffectId.LENS_FLARE.name, EffectId.FOUR_COLOR_GRADIENT.name,
     EffectId.CONTOUR_GRADIENT.name, EffectId.CONTOUR_LINES.name, EffectId.CONTOUR_STRIPS.name,

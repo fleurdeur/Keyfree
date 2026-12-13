@@ -51,7 +51,7 @@ object FrameRenderer {
             canvas.save()
             canvas.translate(x * w, y * h)
             canvas.rotate(rot)
-            canvas.scale(s, s)
+            canvas.scale(s * if (layer.flipH) -1f else 1f, s * if (layer.flipV) -1f else 1f)
             canvas.translate(-w / 2f, -h / 2f)
             paint.alpha = (op * 255).toInt().coerceIn(0, 255)
             val cm = colorMatrixFor(layer.effects)

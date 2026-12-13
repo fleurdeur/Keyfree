@@ -398,6 +398,54 @@ object MediaTools {
     }.getOrNull()
 }
 
+object MediaInfo {
+    /** File/codec facts for the Media Info panel (File Name/Size/Format/Duration/Codecs/Bitrate/Channels). */
+    fun read(ctx: Context, path: String): List<Pair<String, String>> {
+        val f = File(path)
+        val rows = mutableListOf<Pair<String, String>>()
+        rows.add("File Name" to f.name)
+        rows.add("File Size" to "${f.length() / 1024} KB")
+        rows.add("Format" to f.extension.uppercase().ifBlank { "—" })
+        val r = MediaMetadataRetriever()
+        runCatching {
+            r.setDataSource(path)
+            fun mS(key: Int) = r.extractMetadata(key)
+            mS(MediaMetadataRetriever.METADATA_KEY_DURATION)?.let { rows.add("Source Duration" to fmtTime(it.toLong())) }
+            mS(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.let { rows.add("Bitrate" to "${it.toInt() / 1000} kbps") }
+            mS(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.let { rows.add("Artist" to it) }
+            mS(MediaMetadataRetriever.METADATA_KEY_TITLE)?.let { rows.add("Title" to it) }
+        }
+        runCatching { r.release() }
+        // Codec / channel facts from track formats (MediaExtractor)
+        runCatching {
+            val ex = MediaExtractor()
+            ex.setDataSource(path)
+            for (i in 0 until ex.trackCount) {
+                val fmt = ex.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                when {
+                    mime.startsWith("video/") -> {
+                        rows.add("Video Codec" to mime.removePrefix("video/").uppercase())
+                        if (fmt.containsKey(MediaFormat.KEY_WIDTH) && fmt.containsKey(MediaFormat.KEY_HEIGHT))
+                            rows.add("Resolution" to "${fmt.getInteger(MediaFormat.KEY_WIDTH)}×${fmt.getInteger(MediaFormat.KEY_HEIGHT)}")
+                        if (fmt.containsKey(MediaFormat.KEY_BIT_RATE)) rows.add("Video Bitrate" to "${fmt.getInteger(MediaFormat.KEY_BIT_RATE) / 1000} kbps")
+                    }
+                    mime.startsWith("audio/") -> {
+                        rows.add("Audio Codec" to mime.removePrefix("audio/").uppercase())
+                        if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) rows.add("Sample Rate" to "${fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)} Hz")
+                        if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            val ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            rows.add("Channels" to if (ch == 1) "Mono" else "Stereo")
+                        }
+                    }
+                }
+            }
+            ex.release()
+        }
+        return rows
+    }
+}
+
 object Fonts {
     fun list(ctx: Context): List<String> =
         File(ctx.filesDir, "fonts").listFiles()?.map { it.name } ?: emptyList()
