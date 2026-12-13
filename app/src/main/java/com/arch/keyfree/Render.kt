@@ -15,7 +15,15 @@ object FrameRenderer {
     fun bitmapForLayer(ctx: Context, layer: Layer, timeMs: Long): Bitmap? {
         val path = layer.uri ?: return null
         return when (layer.type) {
-            LayerType.IMAGE -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+            LayerType.IMAGE -> runCatching {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                var w = bounds.outWidth; var h = bounds.outHeight
+                while (maxOf(w, h) / 2 >= 1920 && maxOf(w, h) / 2 > 0) { w /= 2; h /= 2; sample *= 2 }
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeFile(path, opts)
+            }.getOrNull()
             LayerType.VIDEO -> {
                 val r = MediaMetadataRetriever()
                 runCatching {
@@ -61,6 +69,7 @@ object FrameRenderer {
                 }
                 LayerType.TEXT -> {
                     paint.colorFilter = null
+                    paint.typeface = Fonts.typeface(ctx, layer.fontName)
                     paint.color = layer.colorArgb.toInt()
                     paint.textSize = layer.fontSizeSp * scale * 2.2f
                     paint.textAlign = Paint.Align.CENTER

@@ -10,6 +10,17 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import kotlin.math.sin
 
+/** Preview quality ladder: drives blur radius, procedural overlays and decode sizes
+ *  in the live preview. Export can match it or use full project resolution. */
+object PreviewQuality {
+    const val LOW = 0; const val MEDIUM = 1; const val HIGH = 2; const val FULL = 3
+    @Volatile var level: Int = HIGH
+    fun label(l: Int) = listOf("Low", "Medium", "High", "Full")[l.coerceIn(0, 3)]
+    fun blurScale(): Float = when (level) { LOW -> 0.35f; MEDIUM -> 0.65f; HIGH -> 1f; else -> 1.4f }
+    fun proceduralDensity(): Float = when (level) { LOW -> 0f; MEDIUM -> 0.5f; HIGH -> 1f; else -> 1.5f }
+    fun maxDim(): Int = when (level) { LOW -> 360; MEDIUM -> 720; HIGH -> 1080; else -> 2160 }
+}
+
 fun sexagesimalMatrix(): FloatArray = floatArrayOf(
     1f, 0f, 0f, 0f, 0f,
     0f, 1f, 0f, 0f, 0f,
@@ -150,7 +161,7 @@ fun Modifier.applyLayerEffects(layer: Layer, timeMs: Long): Modifier {
             else -> 0f
         }
     } ?: 0f
-    if (blurR > 0.5f) m = m.blur(blurR.dp)
+    if (blurR > 0.5f) m = m.blur((blurR * PreviewQuality.blurScale()).dp)
     val cm = colorMatrixFor(layer.effects)
     val wobble = if (layer.effects.any { it.enabled && it.id in setOf(EffectId.TWITCH.name, EffectId.TURBULENT_DISPLACE.name, EffectId.TWITCH_FREE.name) })
         sin(timeMs / 90.0).toFloat() * 2f else 0f

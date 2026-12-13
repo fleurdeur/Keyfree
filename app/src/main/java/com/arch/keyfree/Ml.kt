@@ -23,12 +23,14 @@ object Assets {
         )
     }
     fun has(ctx: Context, path: String) = runCatching { ctx.assets.openFd(path).close(); true }.getOrDefault(false)
+    fun loadMappedFile(file: java.io.File): MappedByteBuffer =
+        java.io.FileInputStream(file).channel.map(FileChannel.MapMode.READ_ONLY, 0, file.length())
 }
 
 /** Depth-from-picture using bundled LiteRT/TFLite models (see assets/depth/NOTICE.txt). */
 class DepthRunner(ctx: Context, val quality: DepthQuality) {
-    private val interpreter: Interpreter
-    private val inW: Int; private val inH: Int
+    private var interpreter: Interpreter
+    private var inW: Int; private var inH: Int
 
     init {
         val opts = Interpreter.Options().apply { setNumThreads(maxOf(1, Runtime.getRuntime().availableProcessors() / 2)) }
@@ -37,6 +39,21 @@ class DepthRunner(ctx: Context, val quality: DepthQuality) {
         // shape is [1, H, W, 3] for these models
         inH = if (shape.size >= 3) shape[1] else quality.h
         inW = if (shape.size >= 4) shape[2] else quality.w
+    }
+
+    /** User-imported .tflite depth model (Advanced → Custom Model Importer). */
+    constructor(ctx: Context, file: java.io.File, quality: DepthQuality) : this(ctx, quality) {
+        runCatching { interpreter.close() }
+        val opts = Interpreter.Options().apply { setNumThreads(maxOf(1, Runtime.getRuntime().availableProcessors() / 2)) }
+        interpreter = Interpreter(Assets.loadMappedFile(file), opts)
+        val shape = interpreter.getInputTensor(0).shape()
+        if (shape.size >= 3) inH = shape[1]
+        if (shape.size >= 4) inW = shape[2]
+    }
+
+    companion object {
+        fun fromFile(ctx: Context, file: java.io.File, quality: DepthQuality): DepthRunner =
+            DepthRunner(ctx, file, quality)
     }
 
     /** Returns normalized depth (0..1) at model resolution, row-major. */

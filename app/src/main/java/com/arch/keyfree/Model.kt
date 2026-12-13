@@ -1,5 +1,6 @@
 package com.arch.keyfree
 
+import java.net.URI
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -119,6 +120,28 @@ data class Mask(
 
 data class PuppetPin(var x: Float, var y: Float, var stiff: Boolean = false)
 
+data class TextAnimator(
+    var unit: String = "CHAR", // CHAR, WORD, LINE
+    var property: String = "RISE", // RISE, FADE, SCALE
+    var strength: Float = 0.5f,
+    var delayMs: Long = 60,
+    var durationMs: Long = 500
+)
+
+data class Behaviour(
+    var kind: String = "OSCILLATE", // LINK, NOISE, OSCILLATE, LOOP, STEPS
+    var target: String = "", // property name on layer (OPACITY, X, Y, SCALE, ROTATION)
+    var amount: Float = 0.3f,
+    var speedHz: Float = 1f,
+    var sourceLayer: String = ""
+)
+
+data class ParamSlider(
+    var name: String = "Param",
+    var value: Float = 0f, // -1..1, rest = 0
+    var drives: String = "ROTATION" // ROTATION, SCALE, X, Y, OPACITY
+)
+
 data class Layer(
     val id: String = newId(),
     var type: LayerType = LayerType.TEXT,
@@ -142,12 +165,93 @@ data class Layer(
     var stabilizable: Boolean = false,
     var modelClip: String = "",
     var is3d: Boolean = false,
-    var parentName: String = ""
+    var parentName: String = "",
+    var fontName: String = "",
+    var groupName: String = "",
+    var shapePoints: MutableList<PuppetPin> = mutableListOf(),
+    var trimStart: Float = 0f, var trimEnd: Float = 1f, var shapeClosed: Boolean = false,
+    var textAnimators: MutableList<TextAnimator> = mutableListOf(),
+    var behaviours: MutableList<Behaviour> = mutableListOf(),
+    var parameters: MutableList<ParamSlider> = mutableListOf(),
+    var trackingPoints: MutableList<PuppetPin> = mutableListOf(),
+    var groundSet: Boolean = false,
+    var stabilizerOn: Boolean = false,
+    var stabilizerSmoothness: Float = 0.6f,
+    var stabilizerMethod: String = "POSITION", // POSITION, POS_SCALE_ROTATE
+    var warpOn: Boolean = false,
+    var warpPoints: MutableList<PuppetPin> = mutableListOf(),
+    var collapsedTransform: Boolean = false,
+    var cameraAperture: Float = 0.3f,
+    var cameraFocus: Float = 0.5f,
+    var shapeGradient: Boolean = false
 ) {
     fun activeAt(tMs: Long) = visible && tMs in startMs until endMs
 
-    /** Interpolated transform at time t (linear between surrounding keys). */
+    /** Interpolated transform at time t incl. parameters, behaviours and expression. */
     fun transformAt(tMs: Long): FloatArray {
+        // LOOP behaviour: wrap time inside the layer span for the base interpolation.
+        var baseTime = tMs
+        if (behaviours.any { it.kind == "LOOP" } && endMs > startMs) {
+            val span = endMs - startMs
+            baseTime = startMs + ((tMs - startMs).mod(span))
+        }
+        val v = interpAt(baseTime)
+        // Parameters (sliders) drive properties additively.
+        for (p in parameters) {
+            when (p.drives) {
+                "ROTATION" -> v[3] += p.value * 45f
+                "SCALE" -> v[2] = (v[2] + p.value * 0.6f).coerceAtLeast(0.05f)
+                "X" -> v[0] += p.value * 0.25f
+                "Y" -> v[1] += p.value * 0.25f
+                "OPACITY" -> v[4] = (v[4] + p.value * 0.7f).coerceIn(0f, 1f)
+            }
+        }
+        // Behaviours (visual cards).
+        val tSec = (tMs - startMs) / 1000f
+        for (b in behaviours) {
+            when (b.kind) {
+                "OSCILLATE" -> {
+                    val w = kotlin.math.sin(tSec * b.speedHz * 6.28318f) * b.amount
+                    when (b.target) {
+                        "OPACITY" -> v[4] = (v[4] + w).coerceIn(0f, 1f)
+                        "ROTATION" -> v[3] += w * 45f
+                        "SCALE" -> v[2] = (v[2] + w * 0.4f).coerceAtLeast(0.05f)
+                        "X" -> v[0] += w * 0.2f
+                        "Y" -> v[1] += w * 0.2f
+                    }
+                }
+                "NOISE" -> {
+                    val n = (kotlin.math.sin(tSec * b.speedHz * 12.9f) + kotlin.math.sin(tSec * b.speedHz * 78.2f) * 0.5f) / 1.5f
+                    when (b.target) {
+                        "OPACITY" -> v[4] = (v[4] + n * b.amount).coerceIn(0f, 1f)
+                        "ROTATION" -> v[3] += n * b.amount * 30f
+                        "SCALE" -> v[2] = (v[2] + n * b.amount * 0.3f).coerceAtLeast(0.05f)
+                        "X" -> v[0] += n * b.amount * 0.15f
+                        "Y" -> v[1] += n * b.amount * 0.15f
+                    }
+                }
+                "STEPS" -> {
+                    val stepped = (tSec * b.speedHz).toInt() / maxOf(1, (b.speedHz * 2).toInt())
+                    when (b.target) {
+                        "OPACITY" -> v[4] = ((stepped % 2) * b.amount + v[4] * 0.4f).coerceIn(0f, 1f)
+                        else -> v[3] += (stepped % 8) * b.amount * 10f
+                    }
+                }
+                "LINK" -> Unit // source-layer link is resolved by the editor preview pass (documented)
+            }
+        }
+        // Expression (own evaluator): result overrides opacity when it parses.
+        if (expression.isNotBlank()) {
+            val r = Expr.evaluate(expression, mapOf(
+                "time" to tSec, "value" to v[4], "opacity" to v[4],
+                "x" to v[0], "y" to v[1], "scale" to v[2], "rotation" to v[3]
+            ))
+            if (r != null) v[4] = r.coerceIn(0f, 1f)
+        }
+        return v
+    }
+
+    private fun interpAt(tMs: Long): FloatArray {
         if (keyframes.isEmpty()) return floatArrayOf(x, y, scale, rotation, opacity)
         val ks = keyframes.sortedBy { it.timeMs }
         if (tMs <= ks.first().timeMs) return ks.first().vec()
@@ -206,6 +310,34 @@ data class Layer(
                 put("x", it.x.toDouble()); put("y", it.y.toDouble()); put("stiff", it.stiff)
             }) }
         })
+        put("fontName", fontName); put("groupName", groupName)
+        put("trimStart", trimStart.toDouble()); put("trimEnd", trimEnd.toDouble()); put("shapeClosed", shapeClosed)
+        put("groundSet", groundSet); put("stabilizerOn", stabilizerOn)
+        put("stabilizerSmoothness", stabilizerSmoothness.toDouble()); put("stabilizerMethod", stabilizerMethod)
+        put("warpOn", warpOn); put("collapsedTransform", collapsedTransform)
+        put("cameraAperture", cameraAperture.toDouble()); put("cameraFocus", cameraFocus.toDouble())
+        put("shapeGradient", shapeGradient)
+        fun pinsJson(list: List<PuppetPin>) = JSONArray().apply {
+            list.forEach { put(JSONObject().apply { put("x", it.x.toDouble()); put("y", it.y.toDouble()); put("stiff", it.stiff) }) }
+        }
+        put("shapePoints", pinsJson(shapePoints)); put("trackingPoints", pinsJson(trackingPoints)); put("warpPoints", pinsJson(warpPoints))
+        put("textAnimators", JSONArray().apply {
+            textAnimators.forEach { put(JSONObject().apply {
+                put("unit", it.unit); put("property", it.property); put("strength", it.strength.toDouble())
+                put("delay", it.delayMs); put("duration", it.durationMs)
+            }) }
+        })
+        put("behaviours", JSONArray().apply {
+            behaviours.forEach { put(JSONObject().apply {
+                put("kind", it.kind); put("target", it.target); put("amount", it.amount.toDouble())
+                put("speed", it.speedHz.toDouble()); put("source", it.sourceLayer)
+            }) }
+        })
+        put("parameters", JSONArray().apply {
+            parameters.forEach { put(JSONObject().apply {
+                put("name", it.name); put("value", it.value.toDouble()); put("drives", it.drives)
+            }) }
+        })
     }
 
     companion object {
@@ -257,6 +389,40 @@ data class Layer(
                     l.puppetPins.add(PuppetPin(p.optDouble("x", 0.5).toFloat(), p.optDouble("y", 0.5).toFloat(), p.optBoolean("stiff", false)))
                 }
             }
+            l.fontName = o.optString("fontName", ""); l.groupName = o.optString("groupName", "")
+            l.trimStart = o.optDouble("trimStart", 0.0).toFloat(); l.trimEnd = o.optDouble("trimEnd", 1.0).toFloat()
+            l.shapeClosed = o.optBoolean("shapeClosed", false); l.groundSet = o.optBoolean("groundSet", false)
+            l.stabilizerOn = o.optBoolean("stabilizerOn", false)
+            l.stabilizerSmoothness = o.optDouble("stabilizerSmoothness", 0.6).toFloat()
+            l.stabilizerMethod = o.optString("stabilizerMethod", "POSITION"); l.warpOn = o.optBoolean("warpOn", false)
+            l.collapsedTransform = o.optBoolean("collapsedTransform", false)
+            l.cameraAperture = o.optDouble("cameraAperture", 0.3).toFloat(); l.cameraFocus = o.optDouble("cameraFocus", 0.5).toFloat()
+            l.shapeGradient = o.optBoolean("shapeGradient", false)
+            fun readPins(key: String, into: MutableList<PuppetPin>) {
+                o.optJSONArray(key)?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p ->
+                        into.add(PuppetPin(p.optDouble("x", 0.5).toFloat(), p.optDouble("y", 0.5).toFloat(), p.optBoolean("stiff", false)))
+                    }
+                }
+            }
+            readPins("shapePoints", l.shapePoints); readPins("trackingPoints", l.trackingPoints); readPins("warpPoints", l.warpPoints)
+            o.optJSONArray("textAnimators")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { a ->
+                    l.textAnimators.add(TextAnimator(a.optString("unit", "CHAR"), a.optString("property", "RISE"),
+                        a.optDouble("strength", 0.5).toFloat(), a.optLong("delay", 60), a.optLong("duration", 500)))
+                }
+            }
+            o.optJSONArray("behaviours")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { b ->
+                    l.behaviours.add(Behaviour(b.optString("kind", "OSCILLATE"), b.optString("target", ""),
+                        b.optDouble("amount", 0.3).toFloat(), b.optDouble("speed", 1.0).toFloat(), b.optString("source", "")))
+                }
+            }
+            o.optJSONArray("parameters")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p ->
+                    l.parameters.add(ParamSlider(p.optString("name", "Param"), p.optDouble("value", 0.0).toFloat(), p.optString("drives", "ROTATION")))
+                }
+            }
             return l
         }
     }
@@ -289,13 +455,20 @@ fun applyEasing(u: Float, e: Easing): Float = when (e) {
     Easing.BEZIER -> u * u * (3 - 2 * u)
 }
 
+data class Marker(var timeMs: Long, var name: String = "")
+
 data class Project(
     val id: String = newId(),
     var name: String = "Untitled",
     var width: Int = 1080, var height: Int = 1920,
     var fps: Int = 30,
     var bgColorArgb: Long = 0xFF000000,
-    var layers: MutableList<Layer> = mutableListOf()
+    var layers: MutableList<Layer> = mutableListOf(),
+    var markers: MutableList<Marker> = mutableListOf(),
+    var sceneFloor: Boolean = false,
+    var sceneFog: Boolean = false,
+    var sceneBloom: Boolean = false,
+    var sceneLensFlare: Boolean = false
 ) {
     val durationMs: Long get() = maxOf(5000L, layers.maxOfOrNull { it.endMs } ?: 5000L)
     val aspect: Float get() = width.toFloat() / height.toFloat()
@@ -303,6 +476,8 @@ data class Project(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("width", width); put("height", height)
         put("fps", fps); put("bg", bgColorArgb); put("app", "Keyfree")
+        put("sceneFloor", sceneFloor); put("sceneFog", sceneFog); put("sceneBloom", sceneBloom); put("sceneLensFlare", sceneLensFlare)
+        put("markers", JSONArray().apply { markers.forEach { put(JSONObject().apply { put("t", it.timeMs); put("name", it.name) }) } })
         put("layers", JSONArray().apply { layers.forEach { put(it.toJson()) } })
     }
 
@@ -313,6 +488,11 @@ data class Project(
                 width = o.optInt("width", 1080), height = o.optInt("height", 1920),
                 fps = o.optInt("fps", 30), bgColorArgb = o.optLong("bg", 0xFF000000)
             )
+            p.sceneFloor = o.optBoolean("sceneFloor", false); p.sceneFog = o.optBoolean("sceneFog", false)
+            p.sceneBloom = o.optBoolean("sceneBloom", false); p.sceneLensFlare = o.optBoolean("sceneLensFlare", false)
+            o.optJSONArray("markers")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p.markers.add(Marker(it.optLong("t"), it.optString("name", ""))) }
+            }
             o.optJSONArray("layers")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { p.layers.add(Layer.fromJson(it)) }
             }
@@ -337,6 +517,12 @@ object ProjectStore {
     }
     fun copyMedia(ctx: android.content.Context, uri: android.net.Uri): String? = runCatching {
         val dir = java.io.File(ctx.filesDir, "media").apply { mkdirs() }
+        if (uri.scheme == "file") {
+            val src = java.io.File(URI(uri.toString()))
+            val out = java.io.File(dir, "${newId()}.${src.extension.ifBlank { "bin" }}")
+            src.inputStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+            return@runCatching out.absolutePath
+        }
         val ext = ctx.contentResolver.getType(uri)?.substringAfter('/', "bin") ?: "bin"
         val out = java.io.File(dir, "${newId()}.$ext")
         ctx.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }

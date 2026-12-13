@@ -31,6 +31,23 @@ Requirements: JDK 17+, Android SDK 36.
 
 Release signing fingerprint (optional): `-Pkeyfree.releaseSignerSha256=<HEX>`.
 
+### Release builds (signed, no debug key)
+
+```bash
+# 1. Generate YOUR OWN release keystore (never commit it):
+keytool -genkeypair -keystore keyfree-release.jks -alias keyfree -keyalg RSA -keysize 2048 -validity 10000
+# 2. Copy keystore.properties.example to keystore.properties and fill it in (git-ignored).
+./gradlew assembleRelease bundleRelease
+# Signed APK: app/build/outputs/apk/release/app-release.apk
+# AAB:        app/build/outputs/bundle/release/app-release.aab
+```
+
+Release builds are R8-minified with resource shrinking (`debuggable=false`) — no debug-key signing, no debug flags.
+
+### In-app updates
+
+Settings → **Check for Updates** (topmost card) queries the GitHub Releases API for `fleurdeur/Keyfree`, compares versions, downloads the release APK in-app with progress (after the standard *Install unknown apps* permission), installs it via the system installer, and **automatically deletes the downloaded file after the update completes**.
+
 ## Roadmap
 
 - MP4 (H.264) video export via MediaCodec/MediaMuxer
